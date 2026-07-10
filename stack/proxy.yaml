@@ -1,0 +1,58 @@
+version: "3.8"
+
+networks:
+  si_proxy:
+    external: true
+
+services:
+
+  traefik:
+
+    image: traefik:v3.6
+
+    networks:
+      si_proxy:
+        aliases:
+          - proxy.si.internal
+          - traefik.proxy.si.internal
+
+    ports:
+      - "80:80"
+      - "50080:50080"
+
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+    command:
+      # Observability
+      - "--log.level=INFO"
+      - "--accesslog=true"
+
+      # API & Dashboard
+      - "--api=true"
+      - "--api.insecure=true"
+
+      # Enable Swarm Provider
+      - "--providers.swarm=true"
+      # Specify the default network for Traefik to connect to services
+      - "--providers.swarm.network=si_proxy"
+
+      # HTTP EntryPoints
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.traefik.address=:50080"
+
+    deploy:
+      mode: global
+
+      placement:
+        constraints:
+          - node.role == manager
+          - node.labels.si.service.proxy == true
+
+      # Traefik Dynamic configuration via labels
+      # In Swarm, labels on the service definition configure Traefik routing for that service.
+      # ---
+      # @see https://doc.traefik.io/traefik/setup/swarm/
+      labels:
+        # Enable Service discovery
+        - "traefik.enable=false"
