@@ -1,0 +1,53 @@
+version: "3.8"
+
+networks:
+  si_repo:
+    external: true
+
+secrets:
+  si_admin_key_pub:
+    external: true
+    name: ${SECRET_ADMIN_KEY_PUB}
+
+services:
+
+  soft:
+
+    # Needs to stick to version 0.11.0 because of:
+    # https://github.com/charmbracelet/soft-serve/security/advisories/GHSA-vwq2-jx9q-9h9f
+    # https://github.com/charmbracelet/soft-serve/issues/880
+    image: charmcli/soft-serve:v0.11.0
+
+    networks:
+      si_repo:
+        aliases:
+          - repo.si.internal
+          - soft.repo.si.internal
+
+    ports:
+      - "50022:23231"
+
+    volumes:
+      - soft:/soft-serve
+
+    secrets:
+      - source: si_admin_key_pub
+        target: admin_key_pub.txt
+
+    environment:
+      SOFT_SERVE_INITIAL_ADMIN_KEYS: /run/secrets/admin_key_pub.txt
+
+    deploy:
+      mode: replicated
+      replicas: 1
+
+      placement:
+        constraints:
+          - node.labels.si.service.repo == true
+
+      labels:
+        # Disable service discovery
+        - "traefik.enable=false"
+
+volumes:
+  soft:
