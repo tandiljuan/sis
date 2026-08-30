@@ -462,3 +462,147 @@ Add the public key.
 ```bash
 ssh soft-admin user add-pubkey guest "$(cat ~/.ssh/for_repo_guest.pub | sed 's/\s\+guest@soft$//')"
 ```
+
+## CI/CD
+
+This section builds a simple **Continuous Integration / Continuous Delivery** system. Each time code is pushed to the repository, the Git server triggers a [webhook](https://en.wikipedia.org/wiki/Webhook) in the CI/CD system, which fetches the changes, builds a new image, and deploys it to the cluster.
+
+We will use:
+
+* [laminar](https://github.com/ohwgiles/laminar): A lightweight CI.
+* [webhookd](https://github.com/ncarlier/webhookd): A webhook handler.
+
+Laminar does not support webhooks directly, so **webhookd** acts as a bridge.
+
+### Container Images
+
+#### Laminar CI Daemon
+
+This step builds the container image for the Laminar CI daemon. The image includes the Docker CLI so that integration scripts can run Docker commands during the build and deployment process.
+
+The build process requires two arguments related to the Docker daemon already in use:
+
+- `DOCKER_CLI_VERSION`: The version of the CLI.
+- `DOCKER_API_VERSION`: The version of the API used for the interaction between the CLI client and the daemon.
+
+You can retrieve these values dynamically as follows.
+
+```bash
+DOCKER_CLI_VERSION=$(docker version --format '{{.Server.Version}}' | sed -En 's#^([0-9.]+).*$#\1#p')
+DOCKER_API_VERSION=$(docker version --format '{{.Server.APIVersion}}')
+```
+
+Alternatively, set the environment variables manually. Check the [release notes](https://docs.docker.com/engine/release-notes/) to find the version that best matches your requirements. As a reference, the table below lists three CLI versions covering all API versions available at the time of writing.
+
+| CLI        | Min. API | Max. API | Typical use                                                  |
+| :--------- | :------: | :------: | :----------------------------------------------------------- |
+| `20.10.24` | `1.12`   | `1.41`   | Very common long-lived server release                        |
+| `28.5.2`   | `1.24`   | `1.51`   | Cover gap between `20.10.24` and `29.7.2`                    |
+| `29.7.2`   | `1.44`   | `1.55`   | Latest features, attestation APIs, newest container features |
+
+After setting the environment variables, run the following command to build the Laminar image.
+
+```bash
+DOCKER_BUILDKIT=1 \
+docker build \
+    --force-rm \
+    --memory 500m \
+    --file ./cicd/Containerfile.laminar \
+    --tag localhost:5000/smallinfra/laminar-server \
+    --build-arg "DOCKER_CLI_VERSION=${DOCKER_CLI_VERSION}" \
+    --build-arg "DOCKER_API_VERSION=${DOCKER_API_VERSION}" \
+    --target laminar-server \
+    ./cicd/
+```
+
+Push it to the local registry.
+
+```bash
+docker push localhost:5000/smallinfra/laminar-server
+```
+
+#### Webhook (Laminar Client)
+
+Next, build the image containing Laminar's CLI client and the webhook service.
+
+```bash
+DOCKER_BUILDKIT=1 \
+docker build \
+    --force-rm \
+    --memory 500m \
+    --file ./cicd/Containerfile.laminar \
+    --tag localhost:5000/smallinfra/laminar-client \
+    --target laminar-client \
+    ./cicd/
+```
+
+Push the image to the local registry.
+
+```bash
+docker push localhost:5000/smallinfra/laminar-client
+```
+
+Remove the temporary images created during the build process.
+
+```bash
+docker rmi localhost:5000/smallinfra/laminar-server
+docker rmi localhost:5000/smallinfra/laminar-client
+```
+
+### Network
+
+Create the network for the CI/CD service.
+
+```bash
+docker network create \
+    --driver overlay \
+    --attachable \
+    si_cicd
+```
+
+### Deploy
+
+Deploy the CI/CD stack.
+
+```bash
+SECRET_GUEST_KEY=si_repo_guest_key \
+docker stack deploy \
+    --compose-file stack/cicd.yaml \
+    si_cicd
+```
+
+### Dashboard
+
+Once the deployment finishes, and if the port has been forwarded, you can access Laminar's dashboard at [http://localhost:50081/](http://localhost:50081/).
+
+### Set Up Laminar
+
+Copy the scripts and configuration files for Laminar into the container, starting with the jobs.
+
+```bash
+docker cp ./cicd/jobs/. $(docker ps | grep si_cicd_laminar | cut -d' ' -f1):/var/lib/laminar/cfg/jobs/
+```
+
+To verify that the jobs were copied correctly, run a test job with the following command and check its execution in the dashboard.
+
+```bash
+docker exec -it $(docker ps | grep si_cicd_laminar | cut -d' ' -f1) bash -c 'laminarc queue hello foo=bar'
+```
+
+### Set Up Webhookd
+
+Copy the webhook scripts into the container running the service with the following command.
+
+```bash
+docker cp ./cicd/hooks/. $(docker ps | grep si_cicd_webhook | cut -d' ' -f1):/var/lib/webhook/
+```
+
+Verify that the scripts were copied correctly by triggering a test webhook with the following command.
+
+```bash
+docker run --rm -it --network si_cicd alpine wget \
+    -qO- \
+    --header="Content-Type: application/json" \
+    --post-data='{"name": "John", "age": 30}' \
+    http://webhook.cicd.si.internal/hello
+```
