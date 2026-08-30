@@ -101,6 +101,14 @@ The following command forwards the repository's remote port to local port **`500
 ssh -f -N -L 50022:localhost:50022 REPLACE_WITH_SSH_HOST_NAME
 ```
 
+### CI/CD
+
+The following command creates a tunnel to access [Laminar's dashboard](https://laminar.ohwg.net/docs.html#Service-configuration) at local port **`50081`**.
+
+```bash
+ssh -f -N -L 50081:localhost:50081 REPLACE_WITH_SSH_HOST_NAME
+```
+
 ## Labels
 
 This section sets the labels that determine which node each service is deployed to. A single node can have more than one label.
