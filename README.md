@@ -258,3 +258,177 @@ docker stack deploy \
 Once the deployment finishes, you can access Traefik's dashboard at [http://localhost:50080/](http://localhost:50080/).
 
 If the dashboard does not load, first check if you have forwarded the port, then wait a few seconds and refresh the page. Services may take a short time to become available.
+
+## Code Repository
+
+This section sets up [Soft Serve](https://github.com/charmbracelet/soft-serve) as a self-hosted Git server to store your projects.
+
+### SSH Keys
+
+You will need an SSH key pair to access and manage the repository. If you don't have one, the following example shows how to create it.
+
+```bash
+ssh-keygen -t ed25519 -C "admin@soft" -f ~/.ssh/for_repo_admin
+```
+
+Save the public key as a Swarm secret; it will be used by the deployed service.
+
+```bash
+cat ~/.ssh/for_repo_admin.pub | sed 's/\s\+admin@soft$//' | docker secret create si_repo_admin_key_pub -
+```
+
+### Network
+
+Create the repository network.
+
+```bash
+docker network create \
+    --driver overlay \
+    --attachable \
+    si_repo
+```
+
+### Deploy
+
+Deploy the repository.
+
+```bash
+SECRET_ADMIN_KEY_PUB=si_repo_admin_key_pub \
+docker stack deploy \
+    --compose-file stack/repo.yaml \
+    si_repo
+```
+
+### Set Up Admin
+
+Assuming the port has already been forwarded, verify that you can access the server by running the following command.
+
+```bash
+ssh localhost \
+    -i ~/.ssh/for_repo_admin \
+    -o IdentitiesOnly=yes \
+    -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null \
+    -p 50022 -q \
+    info
+```
+
+The output should be similar to:
+
+```
+Username: admin
+Admin: true
+Public keys:
+  ssh-ed25519 AAAAC3...
+```
+
+If the connection fails, verify that the port is correctly exposed and that the container is running.
+
+To simplify usage of **Soft Serve**, add the following configuration to your `~/.ssh/config` file. For more details, see the [official documentation](https://github.com/charmbracelet/soft-serve?tab=readme-ov-file#server-access).
+
+```bash
+Host soft-admin
+  Hostname localhost
+  Port 50022
+  IdentityFile ~/.ssh/for_repo_admin
+  IdentitiesOnly yes
+  StrictHostKeyChecking no # Not for production
+  UserKnownHostsFile /dev/null # Not for production
+  LogLevel QUIET
+```
+
+Verify the configuration works with the following command:
+
+```bash
+ssh soft-admin info
+```
+
+### Set Up Authentication
+
+Update the [authentication](https://github.com/charmbracelet/soft-serve?tab=readme-ov-file#authentication) settings.
+
+Disable keyless connections:
+
+```bash
+ssh soft-admin settings allow-keyless false
+```
+
+Disable anonymous access:
+
+```bash
+ssh soft-admin settings anon-access no-access
+```
+
+### Set Up Main User(s)
+
+Create an SSH key pair for the main user. This example uses the username `member`, change it as needed and create as many users as required. SSH keys serve as the user's identity, so a key assigned to one user cannot be assigned to another. Attempting to do so results in a duplicate key value violation error.
+
+```bash
+ssh-keygen -t ed25519 -C "member@soft" -f ~/.ssh/for_repo_member
+```
+
+Create the user on the Git server.
+
+```bash
+ssh soft-admin user create member
+```
+
+Add the user's public key.
+
+```bash
+ssh soft-admin user add-pubkey member "$(cat ~/.ssh/for_repo_member.pub | sed 's/\s\+member@soft$//')"
+```
+
+Add the following configuration to `~/.ssh/config`.
+
+```bash
+Host soft
+  Hostname localhost
+  Port 50022
+  IdentityFile ~/.ssh/for_repo_member
+  IdentitiesOnly yes
+  StrictHostKeyChecking no # Not for production
+  UserKnownHostsFile /dev/null # Not for production
+  LogLevel QUIET
+```
+
+Verify access:
+
+```bash
+ssh soft info
+```
+
+Expected output:
+
+```
+Username: member
+Admin: false
+Public keys:
+  ssh-ed25519 AAAAC3...
+```
+
+### Guest User
+
+Create an SSH key pair for the guest user, which will be used by the CI/CD system.
+
+```bash
+ssh-keygen -t ed25519 -N '' -C "guest@soft" -f ~/.ssh/for_repo_guest
+```
+
+Save the private key as a secret.
+
+```bash
+cat ~/.ssh/for_repo_guest | docker secret create si_repo_guest_key -
+```
+
+Create the user.
+
+```bash
+ssh soft-admin user create guest
+```
+
+Add the public key.
+
+```bash
+ssh soft-admin user add-pubkey guest "$(cat ~/.ssh/for_repo_guest.pub | sed 's/\s\+guest@soft$//')"
+```
