@@ -70,3 +70,26 @@ docker context use my-swarm
 ```
 
 From this point, when the `my-swarm` context is active, the Docker CLI manages the Swarm cluster.
+
+## Labels
+
+This section sets the labels that determine which node each service is deployed to. A single node can have more than one label.
+
+Make sure to replace the `REPLACE_WITH_NODE_NAME` placeholder with the name of the node where you want to set the label.
+
+Each label in the following list must be set **only once**, on the node of your choice, since only one instance (replica) runs for each of these services: one container registry and one code repository.
+
+```bash
+docker node update --label-add si.service.registry=true REPLACE_WITH_NODE_NAME
+docker node update --label-add si.service.repo=true REPLACE_WITH_NODE_NAME
+```
+
+The following labels must be set on **manager** nodes; they will not work on nodes with the _worker_ role.
+
+* **Proxy**: You can set this label on **multiple** managers, but at least one selected node needs a public IP for the proxy to listen for incoming requests.
+* **CI/CD**: Set this label on **one** manager, since the daemon and client each run as a single instance. The selected node **must** be the one your Docker CLI client interacts with, because you will need to copy files into it.
+
+```bash
+docker node update --label-add si.service.proxy=true REPLACE_WITH_NODE_NAME
+docker node update --label-add si.service.cicd=true REPLACE_WITH_NODE_NAME
+```
