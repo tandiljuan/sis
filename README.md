@@ -71,6 +71,28 @@ docker context use my-swarm
 
 From this point, when the `my-swarm` context is active, the Docker CLI manages the Swarm cluster.
 
+### Proxy
+
+The next tunnel forwards [Traefik's dashboard](https://doc.traefik.io/traefik/reference/install-configuration/api-dashboard) to local port **`50080`**.
+
+```bash
+ssh -f -N -L 50080:localhost:50080 REPLACE_WITH_SSH_HOST_NAME
+```
+
+Traefik exposes port **`80`** as the default ingress for services running in the cluster. If the proxy host has a public IP, or a domain name pointing to it, you can use it directly to access the service(s) managed by Traefik.
+
+If you can't reach the proxy through a public IP or domain name, use the following command to forward the port to local port **`51080`**.
+
+```bash
+ssh -f -N -L 51080:localhost:80 REPLACE_WITH_SSH_HOST_NAME
+```
+
+To expose the service to the LAN, use the following command. Note that it binds to all network interfaces (`0.0.0.0`); adjust as needed.
+
+```bash
+ssh -f -N -L 0.0.0.0:51080:localhost:80 REPLACE_WITH_SSH_HOST_NAME
+```
+
 ## Labels
 
 This section sets the labels that determine which node each service is deployed to. A single node can have more than one label.
