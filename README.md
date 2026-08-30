@@ -606,3 +606,43 @@ docker run --rm -it --network si_cicd alpine wget \
     --post-data='{"name": "John", "age": 30}' \
     http://webhook.cicd.si.internal/hello
 ```
+
+## Build Pipeline
+
+This section sets up a simple, opinionated build process for the self-hosted CI/CD system. It is entirely optional, you can skip it and use your own solution, such as [just](https://github.com/casey/just), [task](https://github.com/go-task/task), [make](https://en.wikipedia.org/wiki/Make_%28software%29), [invoke](https://github.com/pyinvoke/invoke), [dax](https://github.com/dsherret/dax), or similar tools.
+
+The build process consists of two main files:
+
+* `laminar.sh`: Located under `pipe/hooks`, this script serves as the entry-point webhook. When triggered by a change in the code repository, it runs the **dispatcher** script.
+* `dispatcher.run`: Located under `pipe/jobs`, this is the entry-point job of the build process. It reads the repository information passed by the `laminar` webhook, finds files whose names start with the repository's name, and runs them one by one in alphabetical order.
+
+Use the following command to copy the dispatcher script into the Laminar container.
+
+```bash
+docker cp ./pipe/jobs/. $(docker ps | grep si_cicd_laminar | cut -d' ' -f1):/var/lib/laminar/cfg/jobs/
+```
+
+Use the following command to copy the webhook script into the webhookd container.
+
+```bash
+docker cp ./pipe/hooks/. $(docker ps | grep si_cicd_webhook | cut -d' ' -f1):/var/lib/webhook/
+```
+
+You are responsible for writing the scripts that build your application(s). However, the file name of these scripts **must** start with the name of the related code repository. If your repository is named `my_code`, the scripts must start with `my_code` and end with `.run` (for example, `my_code_01.run`, `my_code_02.run`, etc.).
+
+Besides Laminar's environment variables, your scripts will also receive the following environment variables:
+
+* `DISPATCH_ID`: Unique ID assigned to the pipeline being executed.
+* `REPO_EVENT`: Event of the repository that triggered the build process.
+* `REPO_NAME`: Name of the repository.
+* `REPO_BRANCH`: Name of the branch.
+* `REPO_COMMIT`: Commit hash.
+
+The following diagram shows the flow from a code update to CI/CD script execution.
+
+```mermaid
+flowchart TD
+    A["Repo Change"] -->|"Trigger"| B["Webhook"]
+    B -->|"Run"| C["Dispatcher"]
+    C -->|"Execute"| G["Repo Scripts"]
+```
