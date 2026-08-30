@@ -215,3 +215,38 @@ docker service update \
     --constraint-rm 'node.labels.invalid_tag_to_stop_haproxy == true' \
     si_registry_haproxy
 ```
+
+## HTTP Proxy
+
+This section sets up [Traefik](https://github.com/traefik/traefik) as the HTTP proxy.
+
+From the official project page:
+
+> Traefik is a leading modern open source reverse proxy and ingress controller that makes deploying services and APIs easy. Traefik integrates with your existing infrastructure components and configures itself automatically and dynamically.
+
+### Network
+
+Create the network where the proxy will run.
+
+```bash
+docker network create \
+    --driver overlay \
+    --attachable \
+    si_proxy
+```
+
+### Deploy
+
+Deploy the proxy.
+
+```bash
+docker stack deploy \
+    --compose-file stack/proxy.yaml \
+    si_proxy
+```
+
+### Dashboard
+
+Once the deployment finishes, you can access Traefik's dashboard at [http://localhost:50080/](http://localhost:50080/).
+
+If the dashboard does not load, first check if you have forwarded the port, then wait a few seconds and refresh the page. Services may take a short time to become available.
