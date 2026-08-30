@@ -93,6 +93,14 @@ To expose the service to the LAN, use the following command. Note that it binds 
 ssh -f -N -L 0.0.0.0:51080:localhost:80 REPLACE_WITH_SSH_HOST_NAME
 ```
 
+### Git Repository
+
+The following command forwards the repository's remote port to local port **`50022`**.
+
+```bash
+ssh -f -N -L 50022:localhost:50022 REPLACE_WITH_SSH_HOST_NAME
+```
+
 ## Labels
 
 This section sets the labels that determine which node each service is deployed to. A single node can have more than one label.
