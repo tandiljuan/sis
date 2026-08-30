@@ -93,3 +93,103 @@ The following labels must be set on **manager** nodes; they will not work on nod
 docker node update --label-add si.service.proxy=true REPLACE_WITH_NODE_NAME
 docker node update --label-add si.service.cicd=true REPLACE_WITH_NODE_NAME
 ```
+
+## Container Registry
+
+Instead of pushing and pulling container images from Docker Hub or another external registry, this stack deploys a local registry. Benefits include faster pulls, lower bandwidth usage, reduced cost, and keeping artifacts in a private environment.
+
+The local registry uses the [CNCF](https://www.cncf.io) [Distribution](https://github.com/distribution/distribution) project. It also works as a pull-through cache: whenever an image isn't already cached, it's pulled from Docker Hub, stored in the cache, and served from there on subsequent requests.
+
+### Network
+
+Use the next command to create the registry network.
+
+```bash
+docker network create \
+    --driver overlay \
+    --attachable \
+    si_registry
+```
+
+### Deploy
+
+Use the next command to deploy the registry services.
+
+```bash
+docker stack deploy \
+    --compose-file stack/registry.yaml \
+    si_registry
+```
+
+### Test
+
+Use the following commands to verify that the pull-through cache and local registry are working correctly.
+
+**First Test**: Pull the classic `hello-world` image to test the pull-through cache.
+
+```bash
+docker pull hello-world
+```
+
+Tag the image for the local registry.
+
+```bash
+docker tag hello-world localhost:5000/foo/bar
+```
+
+**Second Test**: Push the image to the local registry.
+
+```bash
+docker push localhost:5000/foo/bar
+```
+
+Remove the local image.
+
+```bash
+docker rmi hello-world localhost:5000/foo/bar
+```
+
+**Third Test**: Pull the new image (tag) from the local registry.
+
+```bash
+docker pull foo/bar
+```
+
+Remove the local `foo/bar` image.
+
+```bash
+docker rmi foo/bar
+```
+
+### Garbage Collection
+
+If you need to free disk space, you can run the registry garbage collector.
+
+Distribution recommends running garbage collection with the registry read-only or stopped, since GC is a mark-and-sweep operation: if an image is uploaded while GC runs, its layers could be incorrectly removed.
+
+You can stop incoming requests to the registry by setting a deploy constraint that can never be satisfied, using the command below. This removes all running instances of the proxies.
+
+```bash
+docker service update \
+    --detach \
+    --constraint-add 'node.labels.invalid_tag_to_stop_haproxy == true' \
+    si_registry_haproxy
+```
+
+Now run the garbage collector on the registry with the following command. It must be executed on the node where the registry container is running.
+
+```bash
+docker exec -it \
+    $(docker ps | grep si_registry_distribution | cut -d' ' -f1 | head -n1) \
+        /bin/registry garbage-collect \
+        --delete-untagged /etc/distribution/config.yml
+```
+
+After the garbage collector finishes, remove the _invalid_ constraint to redeploy the proxies.
+
+```bash
+docker service update \
+    --detach \
+    --constraint-rm 'node.labels.invalid_tag_to_stop_haproxy == true' \
+    si_registry_haproxy
+```
