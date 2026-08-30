@@ -109,6 +109,28 @@ The following command creates a tunnel to access [Laminar's dashboard](https://l
 ssh -f -N -L 50081:localhost:50081 REPLACE_WITH_SSH_HOST_NAME
 ```
 
+### Summary
+
+The following is a summary of all the commands above, forwarding every service to a local port.
+
+```bash
+ssh -f -N -L 50000:/var/run/docker.sock REPLACE_WITH_SSH_HOST_NAME
+ssh -f -N -L 50022:localhost:50022 REPLACE_WITH_SSH_HOST_NAME
+ssh -f -N -L 50080:localhost:50080 REPLACE_WITH_SSH_HOST_NAME
+ssh -f -N -L 50081:localhost:50081 REPLACE_WITH_SSH_HOST_NAME
+ssh -f -N -L 0.0.0.0:51080:localhost:80 REPLACE_WITH_SSH_HOST_NAME
+```
+
+The following table shows which service each port maps to.
+
+| Port              | Service                            |
+| :---------------- | :--------------------------------- |
+| `localhost:50000` | Docker Daemon                      |
+| `localhost:50022` | Soft Serve (git repository server) |
+| `localhost:50080` | Traefik Dashboard (HTTP proxy)     |
+| `localhost:50081` | Laminar Dashboard (CI/CD)          |
+| `localhost:51080` | Deployed Applications              |
+
 ## Labels
 
 This section sets the labels that determine which node each service is deployed to. A single node can have more than one label.
