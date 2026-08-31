@@ -1,0 +1,4 @@
+#!/bin/bash -ex
+# vim: set filetype=bash:
+HELLO="World"
+printenv | sort

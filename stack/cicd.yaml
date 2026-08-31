@@ -1,0 +1,98 @@
+version: "3.8"
+
+networks:
+  si_cicd:
+    external: true
+  si_proxy:
+    external: true
+  si_repo:
+    external: true
+
+secrets:
+  si_repo_guest_key:
+    external: true
+    name: ${SECRET_GUEST_KEY}
+
+services:
+
+  laminar:
+
+    image: smallinfra/laminar-server
+
+    networks:
+      si_cicd:
+        aliases: &aliases-laminar
+          - cicd.si.internal
+          - &laminar-host laminar.cicd.si.internal
+      si_proxy:
+        aliases: *aliases-laminar
+
+    ports:
+      - "50081:50081"
+
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - laminar-data:/var/lib/laminar/
+
+    secrets:
+      - source: si_repo_guest_key
+        target: repo_guest_key.txt
+
+    environment:
+      LAMINAR_HOME: /var/lib/laminar
+      LAMINAR_TITLE: "Small Infra | CI/CD"
+      LAMINAR_BIND_HTTP: "0.0.0.0:50081"
+      LAMINAR_BIND_RPC: "0.0.0.0:9997"
+      SOFT_SERVE_GUEST_KEY: /run/secrets/repo_guest_key.txt
+
+    deploy:
+      mode: replicated
+      replicas: 1
+
+      placement:
+        constraints:
+          - node.role == manager
+          - node.labels.si.service.cicd == true
+
+      # Traefik Dynamic configuration via labels
+      # In Swarm, labels on the service definition configure Traefik routing for that service.
+      labels:
+        # Enable Service discovery
+        - "traefik.enable=false"
+
+  # --------------------
+
+  webhook:
+
+    image: smallinfra/laminar-client
+
+    networks:
+      si_cicd:
+        aliases: &aliases-webhook
+          - webhook.cicd.si.internal
+      si_repo:
+        aliases: *aliases-webhook
+
+    volumes:
+      - webhook-data:/var/lib/webhook/
+
+    environment:
+      WHD_LISTEN_ADDR: ":80"
+      WHD_HOOK_SCRIPTS: "/var/lib/webhook/"
+      WHD_LOG_MODULES: "http,hook"
+      WHD_HOOK_LOG_DIR: "/tmp"
+      LAMINAR_RPC_HOST: *laminar-host
+      LAMINAR_RPC_PORT: "9997"
+
+    deploy:
+      mode: replicated
+      replicas: 1
+
+      placement:
+        constraints:
+          - node.role == manager
+          - node.labels.si.service.cicd == true
+
+volumes:
+  laminar-data:
+  webhook-data:

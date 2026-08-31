@@ -1,0 +1,50 @@
+#!/bin/bash -Eex
+# vim: set filetype=bash:
+
+DISPATCH_ID=$(date +%N | sed -En 's#^([0-9]{2}).*$#\1#p')
+DISPATCH_ID="$(date +%m%d%H%M%S)${DISPATCH_ID}"
+mkdir "/tmp/${DISPATCH_ID}"
+
+cleanup() {
+    _=">> CLEANING UP..."
+    rm -rf "/tmp/${DISPATCH_ID}"
+}
+
+die() {
+    local code=$?
+    _=">> ERROR: (LINE ${1} | ERROR CODE ${code})"
+    exit $code
+}
+
+trap 'cleanup' EXIT
+trap 'die $LINENO' ERR
+
+# --------------------------------------
+
+JOBS_PATH="/var/lib/laminar/cfg/jobs/"
+JOBS_LIST=$(ls -1 $JOBS_PATH | grep "${REPO_NAME}" | sed 's/\.[^.]*$//' | sort | xargs)
+JOBS_ENVS=$(printenv | sort | grep 'REPO_' | xargs)
+
+if [[ -z "${JOBS_LIST}" ]]; then
+    _=">> NO JOBS FOUND"
+    exit 1
+fi
+
+# Common CI/CD pipeline stages:
+#
+# 01 - setup / bootstrap
+# 02 - checkout
+# 03 - prepare / configure
+# 04 - validate (lint, format, static analysis, security)
+# 05 - build
+# 06 - package (container image)
+# 07 - test
+# 08 - publish (to registry)
+# 09 - deploy
+# 10 - verify / smoke test / notify
+
+for job in $JOBS_LIST; do
+    laminarc run $job DISPATCH_ID=$DISPATCH_ID $JOBS_ENVS
+done
+
+_=">> ALL JOBS FINISHED"

@@ -1,0 +1,144 @@
+version: "3.8"
+
+networks:
+  si_registry:
+    external: true
+
+services:
+
+  distribution_push:
+
+    image: registry:3
+
+    networks:
+      si_registry:
+        aliases:
+          - &push-host push.registry.si.internal
+          - distribution.push.registry.si.internal
+
+    volumes:
+      - distribution:/var/lib/registry
+
+    environment:
+      REGISTRY_LOG_LEVEL: 'info'
+      REGISTRY_HTTP_DEBUG_ADDR: ''
+      REGISTRY_STORAGE_DELETE_ENABLED: 'true'
+
+    deploy:
+      mode: replicated
+      replicas: 1
+
+      placement:
+        constraints:
+          - node.labels.si.service.registry == true
+
+      labels:
+        # Disable service discovery
+        - "traefik.enable=false"
+
+  # --------------------
+
+  distribution_pull:
+
+    image: registry:3
+
+    networks:
+      si_registry:
+        aliases:
+          - &pull-host pull.registry.si.internal
+          - distribution.pull.registry.si.internal
+
+    volumes:
+      - distribution:/var/lib/registry
+
+    environment:
+      REGISTRY_LOG_LEVEL: 'info'
+      REGISTRY_HTTP_ADDR: '0.0.0.0:5001'
+      REGISTRY_HTTP_DEBUG_ADDR: ''
+      REGISTRY_PROXY_REMOTEURL: 'https://registry-1.docker.io'
+
+    deploy:
+      mode: replicated
+      replicas: 1
+
+      placement:
+        constraints:
+          - node.labels.si.service.registry == true
+
+      labels:
+        # Disable service discovery
+        - "traefik.enable=false"
+
+  # --------------------
+
+  haproxy:
+
+    image: haproxy:alpine
+
+    networks:
+      - si_registry
+
+    ports:
+      - published: 5000
+        target: 5000
+        protocol: tcp
+        mode: host
+      - published: 5001
+        target: 5001
+        protocol: tcp
+        mode: host
+
+    extra_hosts:
+      - "host.swarm:host-gateway"
+
+    environment:
+      LISTEN_HOST: host.swarm
+      LISTEN_PUSH_PORT: 5000
+      LISTEN_PULL_PORT: 5001
+      BACKEND_PUSH_HOST: *push-host
+      BACKEND_PUSH_PORT: 5000
+      BACKEND_PULL_HOST: *pull-host
+      BACKEND_PULL_PORT: 5001
+
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        LISTEN_IP=$$(ip route | grep default | awk '{print $$3}')
+        cat <<EOF >/var/lib/haproxy/haproxy.cfg
+        global
+            log stdout format raw daemon info
+        defaults
+            log global
+            mode http
+            # https://www.haproxy.com/blog/introduction-to-haproxy-logging
+            log-format "%TR/%Tw/%Tc/%Tr/%Ta %ST %B %CC %CS %tsc %ac/%fc/%bc/%sc/%rc %sq/%bq %hr %hs %{+Q}r"
+            timeout connect 5s
+            timeout client  50s
+            timeout server  50s
+        frontend tcp_front_registry_push
+            bind *:$${LISTEN_PUSH_PORT}
+            acl allowed_ip src $${LISTEN_IP}
+            tcp-request connection reject if !allowed_ip
+            default_backend tcp_back_registry_push
+        backend tcp_back_registry_push
+            server tcp_srv_push $${BACKEND_PUSH_HOST}:$${BACKEND_PUSH_PORT}
+        frontend tcp_front_registry_pull
+            bind *:$${LISTEN_PULL_PORT}
+            acl allowed_ip src $${LISTEN_IP}
+            tcp-request connection reject if !allowed_ip
+            default_backend tcp_back_registry_pull
+        backend tcp_back_registry_pull
+            server tcp_srv_pull $${BACKEND_PULL_HOST}:$${BACKEND_PULL_PORT}
+        EOF
+        exec haproxy -f /var/lib/haproxy/haproxy.cfg
+
+    deploy:
+      mode: global
+
+      labels:
+        # Disable service discovery
+        - "traefik.enable=false"
+
+volumes:
+  distribution:

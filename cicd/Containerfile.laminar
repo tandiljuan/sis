@@ -1,0 +1,45 @@
+FROM debian:13-slim AS get-docker
+
+ARG DOCKER_CLI_VERSION
+
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update \
+    && apt-get install -y \
+        curl
+
+RUN echo ">> Download 'docker' ..." \
+    && [ -z "${DOCKER_CLI_VERSION}" ] \
+        && echo '>> DOCKER_CLI_VERSION NOT DEFINED !!' && exit 1 \
+        || echo ">> DOCKER_CLI_VERSION: '${DOCKER_CLI_VERSION}'" \
+    && DOCKER_ARCH="$(uname -m)" \
+    && echo ">> DOCKER_ARCH: '${DOCKER_ARCH}'" \
+    && DOCKER_URL="https://download.docker.com/linux/static/stable/${DOCKER_ARCH}" \
+    && echo ">> DOCKER_URL: '${DOCKER_URL}'" \
+    && curl -kfsSL "${DOCKER_URL}/docker-${DOCKER_CLI_VERSION}.tgz" \
+    | tar zxvf - --strip 1 -C /opt docker/docker
+
+# ----------------------------------------
+
+FROM tandiljuan/laminar-server AS laminar-server
+
+ARG DOCKER_API_VERSION
+
+ENV DOCKER_API_VERSION=${DOCKER_API_VERSION}
+
+RUN echo ">> Check Docker API version ..." \
+    && [ -z "${DOCKER_API_VERSION}" ] \
+        && echo '>> DOCKER_API_VERSION NOT DEFINED !!' && exit 1 \
+        || echo ">> DOCKER_API_VERSION: '${DOCKER_API_VERSION}'"
+
+COPY --from=get-docker /opt/docker /usr/bin/docker
+
+# ----------------------------------------
+
+FROM tandiljuan/laminar-client AS laminar-client
+
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update \
+    && apt-get install -y \
+        jq \
+    && apt-get autoclean && apt-get clean && apt-get autoremove \
+    && rm -rf /var/lib/apt/lists/*
